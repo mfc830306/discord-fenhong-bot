@@ -1,7 +1,3 @@
-
-
-
-
 import discord
 from discord.ext import commands, tasks
 import sqlite3
@@ -94,3 +90,7 @@ def parse_money(text):
     try:
 
         if text.endswith('億'):
+            return round(
+                float(text[:-1])
+                * 100000000
+            )
