@@ -1,96 +1,135 @@
+            print('BOSS 自動投票已啟用；依資料庫發布時間執行（台灣時間）')
 
+        # 每日投票使用指定伺服器指令，避免等待全域指令傳播。
+        guild_synced = await bot.tree.sync(guild=discord.Object(id=POLL_GUILD_ID))
+        print('伺服器專用指令同步成功：', [cmd.name for cmd in guild_synced])
 
+        # 原有指令維持全域，並清理舊版全域每日投票指令。
+        synced = await bot.tree.sync()
 
+        if not views_restored:
 
-import discord
-from discord.ext import commands, tasks
-import sqlite3
-import upstash_sqlite
-from datetime import datetime, time as datetime_time, timedelta
-from zoneinfo import ZoneInfo
-import asyncio
-import os
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+            open_records = (
+                get_open_records()
+            )
 
-TOKEN = os.getenv('DISCORD_TOKEN')
-DB_FILE = 'fenhong.db'
-MANAGER_ROLE_NAME = '分贓管理員'
-TAIWAN_TZ = ZoneInfo('Asia/Taipei')
+            for (
+                record_id,
+                message_id
+            ) in open_records:
 
+                try:
 
-# =========================================================
-# Render Web Service HTTP 健康檢查（標準函式庫，無需 Flask）
-# =========================================================
+                    bot.add_view(
+                        RecordView(
+                            record_id
+                        ),
+                        message_id=message_id
+                    )
 
-class RenderHealthHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        path = self.path.split('?', 1)[0]
-        if path in ('/', '/health'):
-            data = b'{"status":"ok"}'
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/json; charset=utf-8')
-        else:
-            data = b'{"error":"not found"}'
-            self.send_response(404)
-            self.send_header('Content-Type', 'application/json; charset=utf-8')
-        self.send_header('Content-Length', str(len(data)))
-        self.send_header('Cache-Control', 'no-store')
-        self.end_headers()
-        self.wfile.write(data)
+                except Exception as e:
 
-    def log_message(self, fmt, *args):
-        # 避免 Upstash 每次 ping 都產生大量日誌。
-        pass
+                    print(
+                        '恢復按鈕失敗：',
+                        record_id,
+                        repr(e)
+                    )
 
+            views_restored = True
 
-def start_render_health_server():
-    port = int(os.environ.get('PORT', '10000'))
-    server = ThreadingHTTPServer(('0.0.0.0', port), RenderHealthHandler)
-    Thread(target=server.serve_forever, name='render-health', daemon=True).start()
-    print(f'Render HTTP /health 已啟動，監聽 0.0.0.0:{port}')
+            print('已還原舊分贓卡按鈕；不強制更新無法存取的舊訊息。')
 
-
-
-def now_text():
-    return datetime.now(TAIWAN_TZ).strftime('%Y-%m-%d %H:%M:%S')
-
-
-def today_text():
-    return datetime.now(TAIWAN_TZ).strftime('%Y-%m-%d')
-
-
-def display_date(date_text):
-    if not date_text:
-        return ''
-
-    try:
-        dt = datetime.strptime(
-            date_text,
-            '%Y-%m-%d'
+        print(
+            '================================'
         )
 
-        return dt.strftime('%Y/%m/%d')
+        print(
+            f'Bot 已登入：'
+            f'{bot.user}'
+        )
 
-    except ValueError:
-        return date_text
+        print(
+            f'Slash 指令同步完成：'
+            f'{len(synced)} 個'
+        )
+
+        print(
+            f'管理身分組：'
+            f'{MANAGER_ROLE_NAME}'
+        )
+
+        for guild in bot.guilds:
+
+            print(
+                f'伺服器：'
+                f'{guild.name}'
+            )
+
+            print(
+                f'目前快取成員：'
+                f'{len(guild.members)} 人'
+            )
+
+            print(
+                f'Discord 顯示成員數：'
+                f'{guild.member_count}'
+            )
+
+            for voice_channel in (
+                guild.voice_channels
+            ):
+
+                print(
+                    f'語音頻道：'
+                    f'{voice_channel.name}'
+                    f'｜目前 '
+                    f'{len(voice_channel.members)} 人'
+                )
+
+        print(
+            '新增寶物：'
+            '最多2筆，名稱與金額分開'
+        )
+
+        print(
+            '修改市價：'
+            '處理過的寶物會重新計算'
+        )
+
+        print(
+            '修改市價：'
+            '原領取紀錄會全部重置'
+        )
+
+        print(
+            '寶物狀態：'
+            '🟨 = 尚有人未領'
+        )
+
+        print(
+            '寶物狀態：'
+            '✅ = 全部領完'
+        )
+
+        print(
+            '================================'
+        )
+
+    except Exception as e:
+
+        print(
+            '啟動錯誤：',
+            repr(e)
+        )
 
 
-def parse_money(text):
-    if text is None:
-        return None
+if not TOKEN:
+    raise RuntimeError('尚未設定 DISCORD_TOKEN；請到 Render 的 Environment 設定。')
 
-    text = (
-        str(text)
-        .strip()
-        .replace(',', '')
-        .replace('，', '')
-        .replace(' ', '')
-    )
+upstash_sqlite.set_database_path(DB_FILE)
+upstash_sqlite.restore_at_boot(DB_FILE)
+init_db()
+init_boss_poll_tables()
+start_render_health_server()
 
-    if not text:
-        return None
-
-    try:
-
-        if text.endswith('億'):
+bot.run(TOKEN)
